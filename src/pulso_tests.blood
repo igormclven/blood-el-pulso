@@ -1,0 +1,5 @@
+namespace pulso
+
+test "smoke" {
+    assert true
+}
