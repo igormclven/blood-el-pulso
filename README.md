@@ -2,6 +2,8 @@
 
 Una guía visual e interactiva para entender **Blood** desde cero.
 
+Repositorio: [github.com/igormclven/blood-el-pulso](https://github.com/igormclven/blood-el-pulso)
+
 Blood es un lenguaje de sistemas (pre-alpha, versión usada aquí: `0.0.21`) que compila a código nativo y WebAssembly. Este repo contiene un programa Blood pequeño que **simula un torrente sanguíneo** y **genera la página web** que estás a punto de abrir: una animación de 64 glóbulos rojos, ondas de pulso y un ECG, acompañada de la explicación de cómo está construido.
 
 ![Captura de Blood · El pulso](docs/preview.png)
@@ -31,6 +33,7 @@ xdg-open site/index.html
 
 ```text
 blood-el-pulso/
+  LICENSE                 MIT + NO CLAUDE (MITNC-1.0)
   package.blood          manifiesto del paquete (entry: pulso.main)
   src/
     pulso.blood          simulación determinista: células, pista, posiciones, pulso, ECG
@@ -99,6 +102,12 @@ Cada reto es un cambio pequeño en un archivo concreto. Después de tocar, corre
 ## Avisos
 
 Blood `0.0.21` es pre-alpha: la sintaxis y las APIs cambian. Este repo fija la versión con `toolchain: "0.0.21"` en `package.blood`. **No uses** la criptografía ni TLS de Blood en producción (no están auditados). El repositorio oficial es [anomalyco/blood](https://github.com/anomalyco/blood).
+
+## Licencia
+
+[Licencia MIT + NO CLAUDE (MITNC-1.0)](LICENSE). Copyright (c) 2026 igormclven. `SPDX-License-Identifier: LicenseRef-MITNC-1.0`.
+
+Permite usar, copiar, modificar y redistribuir el trabajo con atribución, pero excluye de la concesión a Anthropic, PBC y sus afiliados, tal como define [LICENSE](LICENSE). Es una licencia *source-available*, no OSI Open Source ni FSF Free Software (la definición de open source no permite exclusiones dirigidas a una organización concreta). El texto de la licencia es la MITNC-1.0 publicada por [The Shop](https://github.com/the-shop/mitnc).
 
 ## Créditos
 
