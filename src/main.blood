@@ -1,6 +1,36 @@
+/// Entry `pulso.main`: ensambla la página, imprime un resumen y devuelve el estado.
 namespace pulso
 
-pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("pulso\n")?
-    0
+/// Texto legible del resumen; la última línea invita a abrir la página generada.
+priv fn report(s: Summary) -> str {
+    let parts: Vec<str> = [
+        "Blood · El pulso",
+        "  simulación: ${s.cell_count} células · ${s.frame_count} fotogramas · ${s.bpm} BPM · ${s.duration_ms} ms",
+        "  html: ${s.html_path} (${s.html_bytes} bytes)",
+        "  datos: ${s.json_path} (${s.json_bytes} bytes)",
+        "listo · abre site/index.html",
+    ]
+    std.text.join(parts, "\n")
+}
+
+/// Simula, escribe `site/` y cuenta lo hecho por stdout. Ante un fallo de archivo o de
+/// UTF-8 imprime un mensaje claro por stderr y devuelve 1.
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs } {
+    try {
+        let summary = render_site()?
+        let text = report(summary)
+        std.sys.Stdio.write_out(text)?
+        std.sys.Stdio.write_out("\n")?
+        0
+    } catch {
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("pulso: no se pudo leer o escribir ${path} (${kind.message()})")
+            std.sys.Stdio.eprintln("pulso: revisa que existan web/template.html, web/style.css y web/app.js, y que site/ se pueda escribir")
+            1
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("pulso: algún archivo de web/ no es UTF-8 válido; revisa web/template.html, web/style.css y web/app.js")
+            1
+        }
+    }
 }

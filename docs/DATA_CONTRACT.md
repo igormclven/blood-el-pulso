@@ -47,10 +47,11 @@ Objeto JSON con esta forma exacta (claves en `snake_case`):
   semiancho `vessel_half_width`. `lane` va de -3 a 3.
 - `positions`: array plano, frame-major: para el fotograma `f` y la célula `i`,
   índice `((f * cell_count + i) * 2)` = x, `+1` = y. Píxeles de diseño redondeados a entero.
-  Debe tener `frames * cell_count * 2` enteros (19 200).
+  Debe tener `frames * cell_count * 2` enteros (19 200). La posición en x de la célula `i`
+  en el fotograma `f` es `x = ((phase + speed * f) mod loop_x) - margin` con enteros.
 - Las células se mueven en x y dan la vuelta en `loop_x`; `x` puede quedar en `[-margin, width + margin)`.
-  En el fotograma 0 y al final del bucle (t = duration_ms) cada célula debe estar en la misma
-  posición: el bucle de 3 s cierra exacto (80 BPM = 4 latidos, 4 × 750 ms).
+  En el fotograma 0 y tras 150 fotogramas cada célula debe estar en la misma posición: el bucle
+  de 3 s cierra exacto (80 BPM = 4 latidos, 4 × 750 ms).
 - El renderer debe detectar el salto de wrap (|x1 - x0| > loop_x / 2) y no interpolar a través
   de la pantalla; puede ocultar la célula en ese salto.
 
@@ -60,7 +61,8 @@ Cada objeto de `cells` tiene:
 
 - `radius`: 8..18 (px de diseño).
 - `lane`: entero -3..3.
-- `speed`: múltiplo de 12, positivo (px/s); 150 fotogramas × 20 ms = 3 s cierran el bucle.
+- `speed`: px de diseño **por fotograma** (50 fps), múltiplo de 12 y positivo (12..60);
+  150 fotogramas × speed cierran el bucle porque 150 × 12 = 1800.
 - `phase`: 0..1799.
 - `tone`: 0..2; el renderer mapea cada tono a su paleta.
 

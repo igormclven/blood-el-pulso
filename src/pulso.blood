@@ -1,0 +1,209 @@
+/// Motor de la simulación determinista de "Blood · El pulso".
+///
+/// Todo se calcula con enteros para las posiciones y con una curva `f64` pura para la
+/// línea central del vaso: dos llamadas a `simulate()` producen exactamente los mismos
+/// datos. El bucle de 3 s (150 fotogramas × 20 ms) cierra exacto porque cada `speed`
+/// es un múltiplo de 12 px/fotograma y 150 × 12 = 1800 = `LOOP_X`.
+namespace pulso
+
+// Geometría del espacio de diseño y del bucle.
+pub const WIDTH: u64 = 1600
+pub const HEIGHT: u64 = 900
+pub const BPM: u64 = 80
+pub const FRAME_MS: u64 = 20
+pub const FRAMES: u64 = 150
+pub const DURATION_MS: u64 = 3000
+pub const LOOP_X: u64 = 1800
+pub const MARGIN: u64 = 100
+pub const LANE_GAP: u64 = 55
+pub const VESSEL_HALF_WIDTH: u64 = 200
+
+// Número de células del torrente y forma de la pista.
+pub const CELL_COUNT: u64 = 64
+priv const TRACK_POINTS: u64 = 37
+priv const TRACK_STEP: u64 = 50
+
+// Amplitud de la curva central: 450 ± (95 + 30) = [325, 575] en el eje y.
+priv const CENTER_Y: f64 = 450.0
+priv const SWAY_LARGE: f64 = 95.0
+priv const SWAY_SMALL: f64 = 30.0
+priv const SWAY_PERIOD: f64 = 1800.0
+priv const SWAY_HARMONIC: f64 = 600.0
+priv const SWAY_OFFSET: f64 = 0.9
+
+// Amplitudes del ECG (mismo orden que se dibuja: P, Q, R, S, T).
+priv const ECG_P: f64 = 150.0
+priv const ECG_Q: f64 = -180.0
+priv const ECG_R: f64 = 560.0
+priv const ECG_S: f64 = -220.0
+priv const ECG_T: f64 = 200.0
+
+/// Un glóbulo rojo: tamaño, carril, velocidad, desfase y tono de paleta.
+@derive(Copy, std.Eq, std.Json)
+pub struct Cell {
+    pub radius: u64,
+    pub lane: i64,
+    pub speed: u64,
+    pub phase: u64,
+    pub tone: u64,
+}
+
+/// Un punto de la línea central del vaso, en píxeles de diseño.
+@derive(Copy, std.Eq, std.Json)
+pub struct Point {
+    pub x: i64,
+    pub y: i64,
+}
+
+/// Todo lo que necesita la capa visual: geometría, células, posiciones, pulso y ECG.
+@derive(std.Json)
+pub struct Simulation {
+    pub width: u64,
+    pub height: u64,
+    pub bpm: u64,
+    pub frame_ms: u64,
+    pub frames: u64,
+    pub duration_ms: u64,
+    pub loop_x: u64,
+    pub margin: u64,
+    pub lane_gap: u64,
+    pub vessel_half_width: u64,
+    pub cell_count: u64,
+    pub track: Vec<Point>,
+    pub cells: Vec<Cell>,
+    pub positions: Vec<i64>,
+    pub pulse: Vec<u64>,
+    pub ecg: Vec<i64>,
+}
+
+/// Línea central del vaso en `x`, redondeada a píxel entero.
+///
+/// `y = 450 + 95·sin(τ·x/1800) + 30·sin(τ·x/600 + 0.9)`, una curva suave y periódica
+/// en `LOOP_X`. El track y las posiciones usan esta misma función.
+pub fn centerline(x: i64) -> i64 {
+    let xf = x.to_f64()
+    let y = CENTER_Y
+        + SWAY_LARGE * std.f64.sin(xf * (std.f64.TAU / SWAY_PERIOD))
+        + SWAY_SMALL * std.f64.sin(xf * (std.f64.TAU / SWAY_HARMONIC) + SWAY_OFFSET)
+    std.f64.round(y).to_i64()
+}
+
+/// Genera las 64 células con una regla determinista (sin azar ni reloj).
+///
+/// - `radius`: 8..18, reparte los 11 tamaños con paso 7.
+/// - `lane`: -3..3, cicla los 7 carriles.
+/// - `speed`: 12, 24, 36, 48 o 60 px/fotograma; 150 fotogramas cierran en 1800.
+/// - `phase`: 0..1799, paso 137 (coprimo con 1800) para repartir el bucle.
+/// - `tone`: 0..2, cicla la paleta.
+priv fn build_cells() -> Vec<Cell> {
+    let cells = Vec.with_capacity<Cell>(CELL_COUNT)
+    for i in 0..CELL_COUNT {
+        cells.push(Cell {
+            radius: 8 + ((i * 7 + 5) % 11),
+            lane: (i % 7).to_i64() - 3,
+            speed: 12 * (1 + ((i * 7 + 3) % 5)),
+            phase: (i * 137 + 41) % 1800,
+            tone: i % 3,
+        })
+    }
+    cells
+}
+
+/// Los 37 puntos del track: x de -100 a 1700 en pasos de 50, y sobre `centerline`.
+priv fn build_track() -> Vec<Point> {
+    let track = Vec.with_capacity<Point>(TRACK_POINTS)
+    for k in 0..TRACK_POINTS {
+        let x = (k * TRACK_STEP).to_i64() - MARGIN.to_i64()
+        track.push(Point { x, y: centerline(x) })
+    }
+    track
+}
+
+/// Calcula las posiciones (frame-major, 150 × 64 × 2) prestando `cells`.
+///
+/// `x = ((phase + speed·f) mod LOOP_X) - MARGIN` y
+/// `y = centerline(x) + lane·LANE_GAP`. Ambas coordenadas son enteras.
+priv fn build_positions(cells: Vec<Cell>) -> Vec<i64> {
+    let positions = Vec.with_capacity<i64>(FRAMES * CELL_COUNT * 2)
+    for f in 0..FRAMES {
+        for cell in cells {
+            let wrapped = (cell.phase + cell.speed * f) % LOOP_X
+            let x = wrapped.to_i64() - MARGIN.to_i64()
+            let y = centerline(x) + cell.lane * LANE_GAP.to_i64()
+            positions.push(x)
+            positions.push(y)
+        }
+    }
+    positions
+}
+
+/// Un pulso por fotograma (0..1000): el pico cae sobre el QRS (u≈1/3) y una muesca
+/// dicrótica suave lo sigue en u≈0.52.
+priv fn build_pulse() -> Vec<u64> {
+    let beat_ms = 60000 / BPM
+    let beat_f = beat_ms.to_f64()
+    let pulse = Vec.with_capacity<u64>(FRAMES)
+    for f in 0..FRAMES {
+        let t_ms = f * FRAME_MS
+        let u = (t_ms % beat_ms).to_f64() / beat_f
+        let systolic = std.f64.exp(-((u - 0.333) / 0.09) * ((u - 0.333) / 0.09))
+        let dicrotic = std.f64.exp(-((u - 0.52) / 0.12) * ((u - 0.52) / 0.12))
+        let raw = 80.0 + 850.0 * systolic + 150.0 * dicrotic
+        let clamped = std.f64.clamp(raw, 0.0, 1000.0)
+        pulse.push(std.f64.round(clamped).to_i64().to_u64())
+    }
+    pulse
+}
+
+/// Campana gaussiana centrada en `center` con anchura `sigma`.
+priv fn gauss(x: f64, center: f64, sigma: f64) -> f64 {
+    let z = (x - center) / sigma
+    std.f64.exp(-(z * z))
+}
+
+/// ECG de 300 muestras con signo (10 ms cada una): 4 latidos con P, Q, R, S y T.
+priv fn build_ecg() -> Vec<i64> {
+    let beat_ms = 60000 / BPM
+    let sample_ms = FRAME_MS / 2
+    let total = FRAMES * 2
+    let ecg = Vec.with_capacity<i64>(total)
+    for k in 0..total {
+        let t_ms = k * sample_ms
+        let p = (t_ms % beat_ms).to_f64()
+        let y = ECG_P * gauss(p, 110.0, 30.0)
+            + ECG_Q * gauss(p, 225.0, 12.0)
+            + ECG_R * gauss(p, 250.0, 10.0)
+            + ECG_S * gauss(p, 275.0, 12.0)
+            + ECG_T * gauss(p, 450.0, 55.0)
+        ecg.push(std.f64.round(y).to_i64())
+    }
+    ecg
+}
+
+/// Construye la simulación completa: el track y las células primero, las posiciones
+/// con las células prestadas, y al final las células se mueven dentro de `Simulation`.
+pub fn simulate() -> Simulation {
+    let track = build_track()
+    let cells = build_cells()
+    let positions = build_positions(cells)
+    let pulse = build_pulse()
+    let ecg = build_ecg()
+    Simulation {
+        width: WIDTH,
+        height: HEIGHT,
+        bpm: BPM,
+        frame_ms: FRAME_MS,
+        frames: FRAMES,
+        duration_ms: DURATION_MS,
+        loop_x: LOOP_X,
+        margin: MARGIN,
+        lane_gap: LANE_GAP,
+        vessel_half_width: VESSEL_HALF_WIDTH,
+        cell_count: CELL_COUNT,
+        track,
+        cells,
+        positions,
+        pulse,
+        ecg,
+    }
+}

@@ -1,5 +1,182 @@
+/// Invariantes deterministas y prueba de propiedad del motor de "Blood · El pulso".
 namespace pulso
 
-test "smoke" {
-    assert true
+test "longitudes y constantes del contrato" {
+    let s = simulate()
+    assert s.width == 1600 && s.height == 900
+    assert s.bpm == 80 && s.frame_ms == 20 && s.frames == 150 && s.duration_ms == 3000
+    assert s.loop_x == 1800 && s.margin == 100
+    assert s.lane_gap == 55 && s.vessel_half_width == 200
+    assert s.cell_count == 64
+    assert s.track.len() == 37
+    assert s.cells.len() == 64
+    assert s.positions.len() == 19200
+    assert s.pulse.len() == 150
+    assert s.ecg.len() == 300
+}
+
+test "track: 37 puntos de -100 a 1700 sobre la curva central" {
+    let s = simulate()
+    for k in 0..s.track.len() {
+        let x = s.track[k].x
+        let y = s.track[k].y
+        assert x == k.to_i64() * 50 - 100
+        assert y == centerline(x)
+        assert y >= 260 && y <= 640
+    }
+    assert s.track[0].x == -100
+    assert s.track[36].x == 1700
+}
+
+test "cells: rangos del contrato" {
+    let s = simulate()
+    for i in 0..s.cells.len() {
+        let c = s.cells[i]
+        assert c.radius >= 8 && c.radius <= 18
+        assert c.lane >= -3 && c.lane <= 3
+        assert c.speed >= 12 && c.speed <= 60
+        assert c.speed % 12 == 0
+        assert c.phase < 1800
+        assert c.tone <= 2
+    }
+}
+
+test "cells: variedad determinista" {
+    let s = simulate()
+    let radii = Set.new<u64>()
+    let lanes = Set.new<i64>()
+    let speeds = Set.new<u64>()
+    let phases = Set.new<u64>()
+    let tones = Set.new<u64>()
+    for c in s.cells {
+        radii.insert(c.radius)
+        lanes.insert(c.lane)
+        speeds.insert(c.speed)
+        phases.insert(c.phase)
+        tones.insert(c.tone)
+    }
+    assert radii.len() == 11
+    assert lanes.len() == 7
+    assert speeds.len() == 5
+    assert phases.len() == 64
+    assert tones.len() == 3
+}
+
+test "positions: fórmula entera, márgenes y carriles" {
+    let s = simulate()
+    let margin = MARGIN.to_i64()
+    let gap = LANE_GAP.to_i64()
+    for f in 0..FRAMES {
+        for i in 0..CELL_COUNT {
+            let idx = (f * CELL_COUNT + i) * 2
+            let x = s.positions[idx]
+            let y = s.positions[idx + 1]
+            let c = s.cells[i]
+            assert x == ((c.phase + c.speed * f) % LOOP_X).to_i64() - margin
+            assert x >= -margin && x < (WIDTH + MARGIN).to_i64()
+            assert y == centerline(x) + c.lane * gap
+            assert std.i64.abs(y - centerline(x)) <= VESSEL_HALF_WIDTH.to_i64()
+            assert std.i64.abs(c.lane * gap) + c.radius.to_i64() <= VESSEL_HALF_WIDTH.to_i64()
+            assert y - c.radius.to_i64() >= 0
+            assert y + c.radius.to_i64() <= HEIGHT.to_i64()
+        }
+    }
+}
+
+test "el bucle de 3 s cierra exacto" {
+    let s = simulate()
+    let margin = MARGIN.to_i64()
+    let loop_x = LOOP_X.to_i64()
+    for i in 0..CELL_COUNT {
+        let c = s.cells[i]
+        let x0 = s.positions[i * 2]
+        // Tras 150 fotogramas cada célula está en la misma x: 150 · speed es múltiplo de 1800.
+        let after = ((c.phase + c.speed * FRAMES) % LOOP_X).to_i64() - margin
+        assert after == x0
+        // Un paso más desde el último fotograma también vuelve a la posición inicial.
+        let last = s.positions[((FRAMES - 1) * CELL_COUNT + i) * 2]
+        let next = ((last + margin + c.speed.to_i64()) % loop_x) - margin
+        assert next == x0
+    }
+}
+
+test "pulso: 0..1000, 4 latidos y pico sobre el QRS" {
+    let s = simulate()
+    for f in 0..s.pulse.len() {
+        assert s.pulse[f] <= 1000
+    }
+    let peaks = Vec.with_capacity<u64>(4)
+    for f in 1..(s.pulse.len() - 1) {
+        if s.pulse[f] > 800 && s.pulse[f] >= s.pulse[f - 1] && s.pulse[f] >= s.pulse[f + 1] {
+            peaks.push(f)
+        }
+    }
+    assert peaks.len() == 4
+    for b in 0..4 {
+        // Un pico por latido, en la ventana de 37,5 fotogramas que le toca.
+        let p = peaks[b]
+        let t_ms = p * FRAME_MS
+        let r_ms = b * 750 + 250
+        assert t_ms >= r_ms - 20 && t_ms <= r_ms + 20
+    }
+}
+
+test "ECG: 300 muestras con 4 complejos P-QRS-T reconocibles" {
+    let s = simulate()
+    assert s.ecg.len() == 300
+    let peaks = Vec.with_capacity<u64>(4)
+    for k in 1..(s.ecg.len() - 1) {
+        if s.ecg[k] > 300 && s.ecg[k] > s.ecg[k - 1] && s.ecg[k] > s.ecg[k + 1] {
+            peaks.push(k)
+        }
+    }
+    assert peaks.len() == 4
+    for b in 0..4 {
+        let base = b * 75
+        // Reposo al empezar el latido.
+        assert s.ecg[base] == 0
+        // P, Q, R, S y T en sus posiciones relativas dentro del latido.
+        assert s.ecg[base + 11] > 100
+        assert s.ecg[base + 23] < -100
+        assert s.ecg[base + 25] > 500
+        assert s.ecg[base + 25] > s.ecg[base + 24]
+        assert s.ecg[base + 25] > s.ecg[base + 26]
+        assert s.ecg[base + 27] < -100
+        assert s.ecg[base + 45] > 150
+    }
+}
+
+test "simulate es determinista" {
+    let a = simulate()
+    let b = simulate()
+    assert a.positions == b.positions
+    assert a.pulse == b.pulse
+    assert a.ecg == b.ecg
+    assert a.cells == b.cells
+    assert a.track == b.track
+}
+
+/// Propiedad: para cualquier célula y fotograma elegidos por el `Tape`, la posición
+/// cumple la fórmula entera, queda dentro de los márgenes y del vaso, y la célula
+/// cierra el bucle al cabo de 150 fotogramas.
+test "siempre dentro de los márgenes y del vaso" (seed: u64, mut random: std.Tape) {
+    let s = simulate()
+    let f = random.pick(FRAMES)
+    let i = random.pick(CELL_COUNT)
+    let idx = (f * CELL_COUNT + i) * 2
+    let x = s.positions[idx]
+    let y = s.positions[idx + 1]
+    let c = s.cells[i]
+    let margin = MARGIN.to_i64()
+    let gap = LANE_GAP.to_i64()
+    assert x == ((c.phase + c.speed * f) % LOOP_X).to_i64() - margin
+    assert x >= -margin && x < (WIDTH + MARGIN).to_i64()
+    assert y == centerline(x) + c.lane * gap
+    assert std.i64.abs(y - centerline(x)) <= VESSEL_HALF_WIDTH.to_i64()
+    assert y - c.radius.to_i64() >= 0
+    assert y + c.radius.to_i64() <= HEIGHT.to_i64()
+    // El cierre del bucle también vale para cualquier célula.
+    let x0 = s.positions[i * 2]
+    let after = ((c.phase + c.speed * FRAMES) % LOOP_X).to_i64() - margin
+    assert after == x0
 }

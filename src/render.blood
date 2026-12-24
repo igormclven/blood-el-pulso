@@ -1,0 +1,81 @@
+/// Composición y escritura de la página de "Blood · El pulso".
+///
+/// `compose_html` es puro (solo texto); `render_site` lee las piezas de `web/`, simula,
+/// serializa y escribe `site/index.html` y `site/pulse.json`.
+namespace pulso
+
+// Rutas relativas a la raíz del repo: `blood run` se invoca desde ahí.
+priv const TEMPLATE_PATH: str = "web/template.html"
+priv const STYLE_PATH: str = "web/style.css"
+priv const SCRIPT_PATH: str = "web/app.js"
+priv const SITE_DIR: str = "site"
+pub const INDEX_PATH: str = "site/index.html"
+pub const DATA_PATH: str = "site/pulse.json"
+
+/// Resumen de lo que `render_site` ha escrito, para que `main` lo cuente.
+pub struct Summary {
+    pub html_path: str,
+    pub json_path: str,
+    pub html_bytes: u64,
+    pub json_bytes: u64,
+    pub cell_count: u64,
+    pub frame_count: u64,
+    pub bpm: u64,
+    pub duration_ms: u64,
+}
+
+/// Las cuatro piezas de texto que se ensamblan en `site/index.html`.
+///
+/// Agruparlas en un struct con nombres evita confundir unos argumentos `str` con otros:
+/// `compose_html(Pieces { template, style, script, json })` se lee solo.
+pub struct Pieces {
+    pub template: str,
+    pub style: str,
+    pub script: str,
+    pub json: str,
+}
+
+/// Sustituye exactamente `{{STYLE}}`, `{{DATA}}` y `{{SCRIPT}}` en la plantilla.
+///
+/// `pieces.json` se incrusta como `window.BLOOD_PULSE = <json>;`. La función no toca
+/// disco: es la parte pura del render y se prueba sin efectos.
+pub fn compose_html(pieces: Pieces) -> str {
+    let data = "window.BLOOD_PULSE = ${pieces.json};"
+    let with_style = pieces.template.replace("{{STYLE}}", pieces.style)
+    let with_data = with_style.replace("{{DATA}}", data)
+    with_data.replace("{{SCRIPT}}", pieces.script)
+}
+
+/// Lee `web/…`, simula, compone el HTML y escribe `site/index.html` y `site/pulse.json`.
+///
+/// Falla `std.sys.IoError` si falta o no se puede escribir un archivo, y `std.Malformed`
+/// si alguno de los tres archivos de `web/` no es UTF-8 válido.
+pub fn render_site() -> Summary needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let template = std.sys.Fs.read_text(TEMPLATE_PATH)?
+    let style = std.sys.Fs.read_text(STYLE_PATH)?
+    let script = std.sys.Fs.read_text(SCRIPT_PATH)?
+    let simulation = simulate()
+    let json = std.json.encode(simulation)
+    let json_bytes = json.len()
+    std.sys.Fs.make_dir_all(SITE_DIR)?
+    std.sys.Fs.write(DATA_PATH, std.bytes.of_str(json))?
+    // `Pieces` se queda con el texto de las tres piezas y con el JSON; ya no hacen falta.
+    let html = compose_html(Pieces {
+        template,
+        style,
+        script,
+        json,
+    })
+    let html_bytes = html.len()
+    std.sys.Fs.write(INDEX_PATH, std.bytes.of_str(html))?
+    Summary {
+        html_path: INDEX_PATH,
+        json_path: DATA_PATH,
+        html_bytes,
+        json_bytes,
+        cell_count: simulation.cell_count,
+        frame_count: simulation.frames,
+        bpm: simulation.bpm,
+        duration_ms: simulation.duration_ms,
+    }
+}

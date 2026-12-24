@@ -1,0 +1,87 @@
+/// Pruebas de composición (pura) y de escritura (con un Fs en memoria).
+namespace pulso
+
+priv const TEST_TEMPLATE: str = "<!doctype html><html><head><meta charset=\"utf-8\"><style>{{STYLE}}</style></head><body><canvas id=\"pulse\"></canvas><script>{{DATA}}</script><script>{{SCRIPT}}</script></body></html>"
+priv const TEST_STYLE: str = "body { margin: 0; background: #12050a }"
+priv const TEST_SCRIPT: str = "console.log('pulso');"
+
+test "compose_html sustituye los tres marcadores" {
+    let html = compose_html(Pieces {
+        template: TEST_TEMPLATE,
+        style: TEST_STYLE,
+        script: TEST_SCRIPT,
+        json: r#"{"width":1600}"#,
+    })
+    assert !html.contains("{{STYLE}}")
+    assert !html.contains("{{DATA}}")
+    assert !html.contains("{{SCRIPT}}")
+    assert !html.contains("{{")
+    assert html.contains(TEST_STYLE)
+    assert html.contains(TEST_SCRIPT)
+    assert html.contains(r#"window.BLOOD_PULSE = {"width":1600};"#)
+    assert html.starts_with("<!doctype html>")
+    assert html.ends_with("</body></html>")
+}
+
+test "render_site escribe html y json en un Fs en memoria" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("web")?
+        std.sys.write_text("web/template.html", TEST_TEMPLATE)?
+        std.sys.write_text("web/style.css", TEST_STYLE)?
+        std.sys.write_text("web/app.js", TEST_SCRIPT)?
+
+        let summary = render_site()?
+        assert summary.html_path == "site/index.html"
+        assert summary.json_path == "site/pulse.json"
+        assert summary.cell_count == 64
+        assert summary.frame_count == 150
+        assert summary.bpm == 80
+        assert summary.duration_ms == 3000
+
+        // El HTML generado está completo, sin marcadores, y con el JSON incrustado.
+        let html = std.sys.Fs.read_text("site/index.html")?
+        assert html.len() == summary.html_bytes
+        assert !html.contains("{{STYLE}}")
+        assert !html.contains("{{DATA}}")
+        assert !html.contains("{{SCRIPT}}")
+        assert html.contains(TEST_STYLE)
+        assert html.contains(TEST_SCRIPT)
+        assert html.contains("window.BLOOD_PULSE = ")
+
+        // El JSON escrito se puede decodificar de vuelta a Simulation.
+        let data_text = std.sys.Fs.read_text("site/pulse.json")?
+        assert data_text.len() == summary.json_bytes
+        let data: Simulation = std.json.decode<Simulation>(data_text)?
+        assert data.width == 1600 && data.height == 900
+        assert data.cell_count == 64 && data.frames == 150
+        assert data.track.len() == 37
+        assert data.cells.len() == 64
+        assert data.positions.len() == 19200
+        assert data.pulse.len() == 150
+        assert data.ecg.len() == 300
+
+        // El JSON incrustado en el HTML es el mismo objeto que site/pulse.json.
+        assert html.contains(data_text)
+
+        // Lo escrito coincide con la simulación determinista del motor.
+        let expected = simulate()
+        assert data.positions == expected.positions
+        assert data.cells == expected.cells
+        assert data.pulse == expected.pulse
+        assert data.ecg == expected.ecg
+        assert data.track == expected.track
+    }
+}
+
+test "render_site falla con IoError si falta la plantilla" {
+    provide { std.sys.MemFs } {
+        let failed = try {
+            let _ = render_site()?
+            false
+        } catch {
+            std.sys.IoError { .. } => true,
+            std.Malformed { .. } => false,
+        }
+        assert failed
+    }
+}

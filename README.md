@@ -1,0 +1,103 @@
+# Blood · El pulso
+
+Una guía visual e interactiva para entender **Blood** desde cero.
+
+Blood es un lenguaje de sistemas (pre-alpha, versión usada aquí: `0.0.21`) que compila a código nativo y WebAssembly. Este repo contiene un programa Blood pequeño que **simula un torrente sanguíneo** y **genera la página web** que estás a punto de abrir: una animación de 64 glóbulos rojos, ondas de pulso y un ECG, acompañada de la explicación de cómo está construido.
+
+![Captura de Blood · El pulso](docs/preview.png)
+
+## Ábrela
+
+```sh
+cd blood-el-pulso
+xdg-open site/index.html
+```
+
+`site/index.html` es un único archivo autocontenido: no usa red, fuentes remotas ni servidor. Si prefieres no abrirla, `site/pulse.json` contiene los datos crudos que Blood generó.
+
+> La página ya está generada en `site/`. La animación la dibuja un canvas con JavaScript; la **simulación, los datos y el ensamblado del HTML** los produce Blood (ver más abajo).
+
+## Qué vas a ver
+
+- **El torrente** — 64 glóbulos rojos recorriendo un vaso curvo, 4 latidos en un bucle de 3 segundos (80 BPM).
+- **Controles** — pausa/reanudar, velocidad 0.5× / 1× / 2× y **Radiografía**, que superpone el nombre de las piezas del programa sobre la animación.
+- **Cómo late** — el recorrido real que va de editar un `.blood` a esta página.
+- **Anatomía** — seis fragmentos de código Blood de este mismo repo, explicados.
+- **Pruébalo** — los comandos para regenerar y probar.
+- **Retos** — cambios pequeños para que toques el código y veas el efecto.
+
+## Cómo está construido
+
+```text
+blood-el-pulso/
+  package.blood          manifiesto del paquete (entry: pulso.main)
+  src/
+    pulso.blood          simulación determinista: células, pista, posiciones, pulso, ECG
+    render.blood         compone y escribe site/index.html y site/pulse.json
+    main.blood           entry: lee web/, simula, escribe, resume
+    pulso_tests.blood    invariantes y prueba de propiedad
+    render_tests.blood   composición pura y escritura en un sistema de archivos de prueba
+  web/
+    template.html        estructura y textos de la página
+    style.css            el aspecto visual
+    app.js               canvas, controles y accesibilidad
+  site/
+    index.html           la página generada (se abre en el navegador)
+    pulse.json           los datos generados
+  docs/DATA_CONTRACT.md  el contrato entre Blood y la capa visual
+```
+
+El flujo es:
+
+1. **Blood simula.** `src/pulso.blood` describe 64 células y calcula sus posiciones fotograma a fotograma (150 fotogramas × 20 ms = 3 s), con una curva para el vaso, un pulso y un ECG. La x se calcula con enteros: `x = ((phase + speed · f) mod 1800) - 100`, con `speed` en píxeles por fotograma. Así el bucle de 150 fotogramas cierra exacto y la simulación es reproducible bit a bit.
+2. **Blood serializa.** `@derive(std.Json)` hace que `Simulation` se pueda escribir como JSON sin código a mano.
+3. **Blood ensambla.** `src/render.blood` lee `web/template.html`, `web/style.css`, `web/app.js` y sustituye tres marcadores (`{{STYLE}}`, `{{DATA}}`, `{{SCRIPT}}`). El resultado es un único `site/index.html` sin dependencias.
+4. **JavaScript dibuja.** `web/app.js` recibe `window.BLOOD_PULSE` (el mismo objeto de `site/pulse.json`) y pinta el canvas. Además se pausa al salir de pantalla, respeta `prefers-reduced-motion` y funciona sin canvas.
+
+## Las ideas de Blood que verás en el código
+
+- **Datos con forma (`struct`, `enum`, `Vec`, `Map`) y `@derive`** — `pub struct Cell`, `pub struct Simulation`, `@derive(std.Json)`. Blood no tiene `null` ni excepciones ocultas: los fallos son valores que el tipo declara.
+- **Ownership sin recolector de basura** — cada valor tiene un dueño. Las funciones reciben préstamos por defecto, `mut` para modificar y `move` para quedarse con el valor. Verás `cells` prestadas para calcular `positions` y luego movidas dentro de `Simulation`.
+- **Efectos visibles (`needs`) y servicios sustituibles (`provide`)** — una función declara que necesita `std.sys.Fs`. En tests, `provide { std.sys.MemFs }` cambia el disco real por uno en memoria.
+- **Fallos explícitos (`fails`, `?`, `try/catch`)** — si falta `web/template.html`, el `?` propaga el `std.sys.IoError` y `main` imprime un mensaje claro y devuelve 1.
+- **Pruebas deterministas y prueba de propiedad** — `test "..."` comprueba invariantes; un test `(seed: u64, mut random: std.Tape)` se ejecuta con semillas y, si falla, Blood encoge el caso hasta un ejemplo mínimo.
+- **Compilación por store** — `blood` guarda resultados en `.blood/store` y reutiliza trabajo entre ejecuciones. El store está en `.gitignore`.
+
+## Pruébalo
+
+```sh
+# dentro de blood-el-pulso
+
+blood test                 # invariantes y pruebas del motor
+blood test --seeds 0:100   # prueba de propiedad con más semillas
+blood run                  # regenera site/index.html y site/pulse.json
+blood check                # tipos, ownership y lints de compilación
+blood lint                 # lints de estilo y consenso
+```
+
+Si editas `web/`, no hace falta recompilar nada a mano: vuelve a ejecutar `blood run` y recarga la página.
+
+## Retos
+
+Cada reto es un cambio pequeño en un archivo concreto. Después de tocar, corre `blood test` y `blood run`, y recarga `site/index.html`.
+
+| Reto | Dónde | Qué cambiar |
+| --- | --- | --- |
+| Un corazón más rápido | `src/pulso.blood` | Cambia `BPM` (y reajusta el número de latidos del ECG si quieres que siga cuadrando). |
+| Más glóbulos | `src/pulso.blood` | Aumenta `CELL_COUNT`; la regla de `build_cells()` reparte solos los radios, carriles, velocidades, fases y tonos. |
+| Otro color | `web/app.js` | Cambia la paleta de `tone` (tres tonos 0..2) para los glóbulos. |
+| Un vaso distinto | `src/pulso.blood` | Cambia la curva de `centerline(x)`; el track y las posiciones la siguen. |
+
+## Qué no muestra este demo
+
+- No ejecuta el compilador dentro del navegador: la página es el **resultado** de un programa Blood, y el navegador solo dibuja sus datos.
+- No usa `pkg/ui` (UI nativa) ni WebAssembly. Blood puede ambas cosas; aquí buscamos una página que se abra con doble clic.
+- No muestra concurrencia, red, FFI ni los bordes de ownership del compilador. Si quieres seguir: `blood guide` imprime un mapa, `blood guide language` la sintaxis, y la skill instalada en `~/.agents/skills/blood` enseña el resto.
+
+## Avisos
+
+Blood `0.0.21` es pre-alpha: la sintaxis y las APIs cambian. Este repo fija la versión con `toolchain: "0.0.21"` en `package.blood`. **No uses** la criptografía ni TLS de Blood en producción (no están auditados). El repositorio oficial es [anomalyco/blood](https://github.com/anomalyco/blood).
+
+## Créditos
+
+Hecho con Blood `0.0.21` sobre una máquina Linux x86-64. La paleta, los textos y la animación son parte de este ejemplo; el lenguaje es de sus autores.
