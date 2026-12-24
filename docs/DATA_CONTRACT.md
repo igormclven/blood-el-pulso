@@ -15,7 +15,7 @@ La página no debe pedir nada por red: ni fuentes, ni imágenes, ni scripts, ni 
 
 ## `window.BLOOD_PULSE`
 
-Objeto JSON con esta forma exacta (claves en `snake_case`):
+Objeto JSON con estas claves y tipos (claves en `snake_case`; las listas del ejemplo están abreviadas):
 
 ```json
 {
@@ -30,10 +30,10 @@ Objeto JSON con esta forma exacta (claves en `snake_case`):
   "lane_gap": 55,
   "vessel_half_width": 200,
   "cell_count": 64,
-  "track": [{"x": -100, "y": 450}],
-  "cells": [{"radius": 9, "lane": -3, "speed": 48, "phase": 0, "tone": 0}],
-  "positions": [0, 0],
-  "pulse": [500],
+  "track": [{"x": -100, "y": 413}],
+  "cells": [{"radius": 13, "lane": -3, "speed": 48, "phase": 41, "tone": 0}],
+  "positions": [-59, 274],
+  "pulse": [80],
   "ecg": [0]
 }
 ```

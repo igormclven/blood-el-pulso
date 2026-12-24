@@ -122,8 +122,8 @@
         </li>
         <li class="pipeline__step reveal" data-step="2">
           <h3>El store</h3>
-          <p>Blood es <em>store-backed</em>: guarda resultados en <code>.blood/store</code> y reutiliza trabajo. Los cambios en disco se sincronizan solos.</p>
-          <span class="pipeline__file">.blood/store</span>
+          <p>Blood es <em>store-backed</em>: guarda resultados en <code>.blood/</code> (aquí <code>.blood/store-main</code>) y reutiliza trabajo. Los cambios en disco se sincronizan solos.</p>
+          <span class="pipeline__file">.blood/store-main</span>
         </li>
         <li class="pipeline__step reveal" data-step="3">
           <h3><code>blood test</code></h3>
@@ -137,7 +137,7 @@
         </li>
         <li class="pipeline__step reveal" data-step="5">
           <h3>El navegador</h3>
-          <p>JavaScript lee los datos ya calculados y pinta el canvas. La página funciona con <code>file://</code>, sin red y sin servidor.</p>
+          <p>JavaScript lee los datos ya calculados y pinta el canvas. La página funciona con <code>file://</code>, sin cargar recursos de red y sin servidor.</p>
           <span class="pipeline__file">web/app.js</span>
         </li>
       </ol>
@@ -146,9 +146,9 @@
     <section class="section section--anatomy" id="anatomia" aria-labelledby="anatomia-title">
       <header class="section__head reveal">
         <p class="kicker"><span>02</span> Anatomía</p>
-        <h2 id="anatomia-title">Seis ideas de Blood, vistas en el código real.</h2>
+        <h2 id="anatomia-title">Seis ideas de Blood, en fragmentos de este repo.</h2>
         <p class="section__lede">
-          Este demo es pequeño a propósito. Aun así, en sus tres archivos de motor aparecen las decisiones que hacen a Blood distinto: datos con forma, ownership, efectos, fallos explícitos, pruebas y compilación de un JSON que se convierte en HTML.
+          Este demo es pequeño a propósito. Aun así, en sus tres archivos de motor aparecen las decisiones que hacen a Blood distinto: datos con forma, ownership, efectos, fallos explícitos, pruebas y compilación de un JSON que se convierte en HTML. Los fragmentos están abreviados para leerlos de un vistazo; cada tarjeta enlaza al archivo completo.
         </p>
       </header>
 
@@ -157,7 +157,7 @@
           <div class="card__top"><span class="card__num">01</span><span class="card__tag">Datos</span></div>
           <h3>Datos con forma</h3>
           <p>Un glóbulo es un <code>struct</code> con campos tipados. <code>@derive(std.Json)</code> escribe el serializador por ti; no hay <code>null</code> accidental ni diccionarios sin tipo.</p>
-          <pre class="code"><code><span class="k">@derive</span>(std.Json)
+          <pre class="code"><code><span class="k">@derive</span>(Copy, std.Eq, std.Json)
 <span class="k">pub struct</span> <span class="t">Cell</span> {
     <span class="k">pub</span> radius: <span class="t">u64</span>,
     <span class="k">pub</span> lane: <span class="t">i64</span>,
@@ -193,7 +193,7 @@
         <article class="card reveal">
           <div class="card__top"><span class="card__num">04</span><span class="card__tag">Fallos</span></div>
           <h3>Los fallos son valores, no sorpresas</h3>
-          <p>Cada error posible está en <code>fails</code>. El operador <code>?</code> lo propaga; <code>main</code> lo captura y lo convierte en un mensaje y un código de salida. Nada de excepciones imprevistas.</p>
+          <p>Los fallos recuperables que declaras están en <code>fails</code>. El operador <code>?</code> los propaga; <code>main</code> los captura y los convierte en un mensaje y un código de salida. Los traps de runtime (un índice fuera de rango, por ejemplo) siguen siendo traps.</p>
           <pre class="code"><code><span class="k">try</span> {
     <span class="k">let</span> summary = <span class="f">render_site</span>()?
     std.sys.Stdio.<span class="f">write_out</span>(<span class="f">report</span>(summary))?
@@ -212,7 +212,7 @@
           <div class="card__top"><span class="card__num">05</span><span class="card__tag">Pruebas</span></div>
           <h3>Pruebas que encogen</h3>
           <p>Un test normal afirma; uno con <code>(seed: u64, mut random: std.Tape)</code> explora casos generados. Si algo falla, Blood encoge la entrada hasta el ejemplo mínimo. <code>blood test</code> ejecuta solo lo que puede haber cambiado.</p>
-          <pre class="code"><code><span class="k">test</span> <span class="s">"siempre dentro del vaso"</span>
+          <pre class="code"><code><span class="k">test</span> <span class="s">"siempre dentro de los márgenes y del vaso"</span>
     (seed: <span class="t">u64</span>, <span class="k">mut</span> random: std.Tape) {
     <span class="k">let</span> s = <span class="f">simulate</span>()
     <span class="k">let</span> f = random.<span class="f">pick</span>(FRAMES)
@@ -226,7 +226,7 @@
         <article class="card reveal">
           <div class="card__top"><span class="card__num">06</span><span class="card__tag">Render</span></div>
           <h3>Un HTML hecho por Blood</h3>
-          <p>La simulación se serializa con <code>std.json.encode</code> y se incrusta en la plantilla. El resultado es un solo archivo, sin dependencias: se puede abrir con doble clic o mandar por correo.</p>
+          <p>La simulación se serializa con <code>std.json.encode</code> y se incrusta en la plantilla. El resultado es un solo archivo, sin dependencias para dibujar: se puede abrir con doble clic. Los enlaces a <code>src/</code> y al README sí necesitan el repo completo.</p>
           <pre class="code"><code><span class="k">let</span> json = std.json.<span class="f">encode</span>(simulation)
 <span class="k">let</span> html = <span class="f">compose_html</span>(<span class="t">Pieces</span> {
     template, style, script, json,
@@ -244,7 +244,7 @@ std.sys.Fs.<span class="f">write</span>(
         <p class="kicker"><span>03</span> Pruébalo</p>
         <h2 id="pruebalo-title">La sangre ya está en <code>site/</code>. Así se vuelve a bombear.</h2>
         <p class="section__lede">
-          El repo incluye la página generada, así que puedes abrirla sin ejecutar nada. Cuando quieras cambiar algo, estos son los comandos. Ejecútalos desde la raíz de <code>blood-el-pulso</code>.
+          El repo incluye la página generada, así que puedes abrirla sin ejecutar nada. Cuando quieras cambiar algo, ejecuta estos comandos desde la raíz de <code>blood-el-pulso</code>.
         </p>
       </header>
 
@@ -255,7 +255,6 @@ std.sys.Fs.<span class="f">write</span>(
             <span>blood-el-pulso</span>
           </div>
           <ul class="terminal__lines">
-            <li class="terminal__line"><code>cd blood-el-pulso</code><button class="copy" type="button" data-copy="cd blood-el-pulso" aria-label="Copiar cd blood-el-pulso">Copiar</button></li>
             <li class="terminal__line"><code>blood test</code><button class="copy" type="button" data-copy="blood test" aria-label="Copiar blood test">Copiar</button></li>
             <li class="terminal__line"><code>blood test --seeds 0:100</code><button class="copy" type="button" data-copy="blood test --seeds 0:100" aria-label="Copiar blood test --seeds 0:100">Copiar</button></li>
             <li class="terminal__line"><code>blood run</code><button class="copy" type="button" data-copy="blood run" aria-label="Copiar blood run">Copiar</button></li>
@@ -268,7 +267,7 @@ std.sys.Fs.<span class="f">write</span>(
           <div class="note reveal">
             <p class="note__num">A</p>
             <h3>Probar es el bucle interior</h3>
-            <p>Edita, corre <code>blood test</code>, mira el veredicto. El finish gate es <code>blood check</code> + <code>blood lint</code>: tipos, ownership y lints de estilo.</p>
+            <p>Edita, corre <code>blood test</code>, mira el veredicto. El finish gate es <code>blood check</code> + <code>blood lint</code>: tipos, ownership y efectos en el check; correctitud, rendimiento e idioms en el lint.</p>
           </div>
           <div class="note reveal">
             <p class="note__num">B</p>
@@ -290,7 +289,7 @@ std.sys.Fs.<span class="f">write</span>(
         <p class="kicker"><span>04</span> Retos</p>
         <h2 id="retos-title">Cuatro cambios pequeños para hacerlo tuyo.</h2>
         <p class="section__lede">
-          Toca un archivo, corre <code>blood test</code> y <code>blood run</code>, y recarga la página. Si algo se sale del contrato, las pruebas del motor te lo dirán.
+          Toca un archivo, corre <code>blood test</code> y <code>blood run</code>, y recarga la página. Los tests fijan el contrato del demo (80 BPM, 64 células, 3 s): si cambias esas cifras, actualiza sus expectativas; te dirán justo qué asumía el ejemplo.
         </p>
       </header>
 
@@ -298,13 +297,13 @@ std.sys.Fs.<span class="f">write</span>(
         <article class="challenge reveal">
           <span class="challenge__num">01</span>
           <h3>Un corazón más rápido</h3>
-          <p>Sube el ritmo a 120 BPM. Ajusta el ECG si quieres que los cuatro latidos sigan cayendo dentro del bucle.</p>
+          <p>Sube el ritmo a 120 BPM. En 3 s eso son 6 latidos, no 4: actualiza el contrato y los tests que fijan 4 (o deja 2 s si quieres conservar cuatro). Los tests te dicen qué asumía el demo.</p>
           <span class="challenge__file">src/pulso.blood</span>
         </article>
         <article class="challenge reveal">
           <span class="challenge__num">02</span>
           <h3>Más glóbulos</h3>
-          <p>Cambia <code>CELL_COUNT</code>. La regla de <code>build_cells()</code> reparte solos radios, carriles, velocidades y tonos.</p>
+          <p>Cambia <code>CELL_COUNT</code>. La regla de <code>build_cells()</code> reparte solos radios, carriles, velocidades y tonos; actualiza también el contrato y los tests que fijan 64 y 19 200.</p>
           <span class="challenge__file">src/pulso.blood</span>
         </article>
         <article class="challenge reveal">

@@ -367,13 +367,13 @@ strong {
 }
 
 .button--primary {
-  background: var(--red);
+  background: #d9263c;
   color: #fff;
   box-shadow: 0 14px 50px rgba(255, 64, 84, 0.25);
 }
 
 .button--primary:hover {
-  background: #ff5a6c;
+  background: #c81e33;
   transform: translateY(-2px);
 }
 
@@ -514,6 +514,8 @@ strong {
 }
 
 .speed__btn + .speed__btn { border-left: 1px solid var(--line); }
+
+.speed__btn:focus-visible { outline-offset: -2px; }
 
 .speed__btn[aria-pressed="true"] {
   background: rgba(255, 64, 84, 0.23);
